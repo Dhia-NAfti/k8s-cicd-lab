@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cicd-web-ingress
+  namespace: container-lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: cicd.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cicd-web-service
+                port:
+                  number: 80
