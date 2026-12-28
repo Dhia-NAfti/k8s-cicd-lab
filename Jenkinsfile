@@ -7,6 +7,10 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    environment {
+        DOCKERHUB_REPO = 'dhiaf10/k8s-cicd-app'
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -19,7 +23,7 @@ pipeline {
                 sh '''
                     set -eu
 
-                    IMAGE="k8s-cicd-app:ci-${BUILD_NUMBER}"
+                    IMAGE="${DOCKERHUB_REPO}:ci-${BUILD_NUMBER}"
 
                     echo "Building image: ${IMAGE}"
                     docker build -t "$IMAGE" .
@@ -32,35 +36,58 @@ pipeline {
                 sh '''
                     set -eu
 
-                    IMAGE="k8s-cicd-app:ci-${BUILD_NUMBER}"
+                    IMAGE="${DOCKERHUB_REPO}:ci-${BUILD_NUMBER}"
                     TEST_CONTAINER="cicd-ci-test-${BUILD_NUMBER}"
 
                     docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1 || true
-
-                    echo "Starting application container..."
 
                     docker run -d \
                         --name "$TEST_CONTAINER" \
                         "$IMAGE"
 
-                    echo "Waiting for Nginx to become ready..."
+                    echo "Waiting for Nginx..."
 
                     for attempt in $(seq 1 15); do
                         if docker exec "$TEST_CONTAINER" sh -c \
                             "wget -qO- http://127.0.0.1/ | grep -F 'Application Version: v2'"
                         then
-                            echo "Application HTTP test passed!"
+                            echo "Application test passed!"
                             exit 0
                         fi
 
-                        echo "Attempt ${attempt}/15: application not ready yet."
+                        echo "Attempt ${attempt}/15: waiting..."
                         sleep 2
                     done
 
-                    echo "Application failed its HTTP readiness test."
                     docker logs "$TEST_CONTAINER"
                     exit 1
                 '''
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+
+                        IMAGE="${DOCKERHUB_REPO}:ci-${BUILD_NUMBER}"
+
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            --username "$DOCKERHUB_USER" \
+                            --password-stdin
+
+                        docker push "$IMAGE"
+
+                        docker logout
+                    '''
+                }
             }
         }
     }
@@ -75,11 +102,11 @@ pipeline {
         }
 
         success {
-            echo 'CI pipeline completed successfully!'
+            echo 'CI pipeline and Docker Hub push completed successfully!'
         }
 
         failure {
-            echo 'CI pipeline failed. Check the stage logs.'
+            echo 'Pipeline failed. Check the Console Output.'
         }
     }
 }
